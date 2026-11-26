@@ -22,8 +22,8 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyTitle("Exile Strip")]
 [assembly: System.Reflection.AssemblyProduct("Exile Strip")]
 [assembly: System.Reflection.AssemblyDescription("Dark strip under windowed Path of Exile: clock, stopwatch, WealthyExile tracker")]
-[assembly: System.Reflection.AssemblyVersion("2.2.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.2.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.2.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.2.1.0")]
 
 namespace ExileStrip
 {
@@ -52,6 +52,7 @@ namespace ExileStrip
     [DllImport("user32.dll")] public static extern bool ReleaseCapture();
     [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr h);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
 
     const int GWL_STYLE = -16, GWL_EXSTYLE = -20;
@@ -1103,7 +1104,8 @@ h1, h2, h3, h4, .mantine-Title-root { color: #e0b864 !important; font-variant: s
       {
         Show();
         Place();
-        Activate();   // иначе панель задач остаётся поверх полосы
+        // Иначе панель задач остаётся поверх полосы. Но если активна игра, фокус у неё не забираем.
+        if (game == IntPtr.Zero || Native.GetForegroundWindow() != game) Activate();
         if (GetWealth() == IntPtr.Zero) StartWealth();
       }
       else if (!want && Visible) Hide();
@@ -1909,7 +1911,7 @@ h1, h2, h3, h4, .mantine-Title-root { color: #e0b864 !important; font-variant: s
   // ---------------------------------------------------------------- Точка входа
   static class Program
   {
-    public const string Version = "2.2.0";
+    public const string Version = "2.2.1";
     const string MutexName = @"Local\ExileStrip.App";
 
     [STAThread]
