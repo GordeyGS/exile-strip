@@ -6,6 +6,19 @@ New-Item -ItemType Directory -Force (Split-Path $logFile) | Out-Null
 Add-Content $logFile "$(Get-Date -Format s) start (pid $PID)"
 trap { Add-Content $logFile "$(Get-Date -Format s) ERROR: $_`n$($_.ScriptStackTrace)"; break }
 
+# --- Только одна полоса: новый запуск закрывает старый ---
+# Две полосы сразу перетягивают окно WealthyExile друг к другу, и оно мигает.
+$mutex = New-Object System.Threading.Mutex($false, 'Local\ExileStrip')
+$owned = $false
+try { $owned = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $owned = $true }
+if (-not $owned) {
+  Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -like '*exile-strip.ps1*' -and $_.ProcessId -ne $PID } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  try { $owned = $mutex.WaitOne(5000) } catch [System.Threading.AbandonedMutexException] { $owned = $true }
+  if (-not $owned) { Add-Content $logFile "$(Get-Date -Format s) другая полоса не закрылась, выхожу"; exit }
+}
+
 # --- Язык: ru / en, хранится в settings.json рядом с логом ---
 $settingsFile = Join-Path $env:LOCALAPPDATA 'ExileStrip\settings.json'
 $script:lang = 'ru'
@@ -45,16 +58,32 @@ public static class W {
   const int GWL_STYLE = -16, GWL_EXSTYLE = -20;
   const int FRAME = 0x00C00000 | 0x00040000 | 0x00080000 | 0x00020000 | 0x00010000;
 
-  // Вписывает окно игры в прямоугольник без рамки и заголовка.
-  // true, если окно уже стоит ровно там (ничего не делали).
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+  [DllImport("user32.dll")] public static extern bool AdjustWindowRectEx(ref RECT r, int style, bool menu, int ex);
+  [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
+
+  // Вписывает КЛИЕНТСКУЮ область игры (то, что она рисует) ровно в прямоугольник x,y,w,hh.
+  // Рамку и заголовок не снимаем: если их убрать снаружи, PoE считает размер окна вместе с рамкой
+  // (например 1926x850 вместо 1920x799) и растягивает картинку — получается мыло.
+  // Вместо этого окно ставится так, что заголовок и боковые рамки уходят за край экрана,
+  // а нижнюю рамку закрывает полоса. true, если окно уже стоит ровно там.
   public static bool FitGame(IntPtr h, int x, int y, int w, int hh) {
     int s = GetWindowLong(h, GWL_STYLE);
-    RECT r; GetWindowRect(h, out r);
-    bool framed = (s & FRAME) != 0;
-    if (!framed && r.L == x && r.T == y && r.R - r.L == w && r.B - r.T == hh) return true;
     uint f = 0x0004 | 0x0010;
-    if (framed) { SetWindowLong(h, GWL_STYLE, s & ~FRAME); f |= 0x0020; }
-    SetWindowPos(h, IntPtr.Zero, x, y, w, hh, f);
+    if ((s & 0x00C00000) == 0) {
+      // Рамку сняла старая версия полосы: возвращаем обычное оконное оформление.
+      s = (s & ~unchecked((int)0x80000000)) | FRAME;
+      SetWindowLong(h, GWL_STYLE, s);
+      f |= 0x0020;
+    }
+    RECT c; GetClientRect(h, out c);
+    POINT p = new POINT(); ClientToScreen(h, ref p);
+    if ((f & 0x0020) == 0 && p.X == x && p.Y == y && c.R == w && c.B == hh) return true;
+    RECT r = new RECT { L = x, T = y, R = x + w, B = y + hh };
+    AdjustWindowRectEx(ref r, s, false, GetWindowLong(h, GWL_EXSTYLE));
+    int round = 1; DwmSetWindowAttribute(h, 33, ref round, 4);   // Windows 11: без скруглённых углов
+    SetWindowPos(h, IntPtr.Zero, r.L, r.T, r.R - r.L, r.B - r.T, f);
     return false;
   }
 
