@@ -238,7 +238,7 @@ function New-Btn($text, $w, $onClick) {
 # --- Левая колонка ---
 # Раскладка задана для 96 DPI и полосы высотой 281 px; на других экранах всё умножается на $script:k.
 $baseColW = 360
-$baseH    = 281
+$baseH    = 280
 $script:k = 1.0
 $script:colW = $baseColW
 function S($v) { [int][math]::Round($v * $script:k) }
@@ -467,8 +467,14 @@ function Set-Layout {
 }
 
 # Высота полосы: базовая, умноженная на DPI, но не больше 40% экрана.
+# Игре оставляем не меньше 800 px: ниже PoE рисует интерфейс на 800 и сжимает, и картинка мылится
+# (замерено: при 799 px заметно мыльнее, чем при 800).
+$minGameH = 800
 function Get-StripHeight($screen) {
-  [int][math]::Min([math]::Round($baseH * $script:dpi), [math]::Floor($screen.Height * 0.4))
+  $h = [int][math]::Min([math]::Round($baseH * $script:dpi), [math]::Floor($screen.Height * 0.4))
+  $room = $screen.Height - $minGameH
+  if ($room -ge 150) { $h = [math]::Min($h, $room) }   # на совсем низких экранах (меньше 950 px) так не выйдет
+  $h
 }
 
 # Игра занимает весь экран над полосой: ширина экрана x (высота экрана - полоса).
