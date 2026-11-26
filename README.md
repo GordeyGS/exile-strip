@@ -31,6 +31,8 @@
 - **Основные.** Язык (русский/английский), запуск вместе с Windows, показывать полосу только с игрой, ярлык на рабочем столе, YouTube-плеер и музыкальный плеер.
 - **О программе.** Версия, ссылки и удаление.
 
+**Обновления.** Программа сама проверяет GitHub при запуске и раз в 6 часов. Когда выходит новая версия, появляется уведомление: нажмите на него, и Exile Strip скачает и поставит обновление сам. Проверить вручную: Настройки → О программе → «Проверить обновления» или меню значка в трее.
+
 **Удаление:** Настройки → О программе → «Удалить Exile Strip», или «Параметры Windows → Приложения».
 
 ## Сборка из исходников
@@ -80,6 +82,8 @@ Tray icon (left click) or ⚙ on the strip.
 - **Hotkeys.** Defaults: `Ctrl+Alt+S` show/hide strip, `Ctrl+Alt+W` stopwatch start/pause, `Ctrl+Alt+R` reset, `Ctrl+Alt+U` refresh chart. Click a field, then press the keys; Backspace clears.
 - **General.** Language (Russian/English), start with Windows, show the strip only with the game, desktop shortcut, YouTube and music players.
 - **About.** Version, links and uninstall.
+
+**Updates.** The app checks GitHub on start and every 6 hours. When a new version is out, a notification appears: click it and Exile Strip downloads and installs the update by itself. To check by hand: Settings → About → "Check for updates", or the tray icon menu.
 
 **Uninstall:** Settings → About → "Uninstall Exile Strip", or Windows Settings → Apps.
 

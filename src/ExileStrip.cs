@@ -22,8 +22,8 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyTitle("Exile Strip")]
 [assembly: System.Reflection.AssemblyProduct("Exile Strip")]
 [assembly: System.Reflection.AssemblyDescription("Dark strip under windowed Path of Exile: clock, stopwatch, WealthyExile tracker")]
-[assembly: System.Reflection.AssemblyVersion("2.1.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.2.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.2.0.0")]
 
 namespace ExileStrip
 {
@@ -168,6 +168,16 @@ namespace ExileStrip
       { "uninstallAsk", new[] { "Удалить Exile Strip с этого компьютера?", "Remove Exile Strip from this computer?" } },
       { "uninstallData", new[] { "Удалить и настройки со входом в WealthyExile?\n\nНет — оставить, пригодятся при повторной установке.", "Also remove settings and the WealthyExile login?\n\nNo — keep them for a later reinstall." } },
       { "uninstalled", new[] { "Exile Strip удалён.", "Exile Strip has been removed." } },
+      { "checkUpd", new[] { "Проверить обновления", "Check for updates" } },
+      { "updNow", new[] { "Обновить до {0}", "Update to {0}" } },
+      { "updLatest", new[] { "У вас последняя версия", "You have the latest version" } },
+      { "updAvail", new[] { "Доступна версия {0}", "Version {0} is available" } },
+      { "updChecking", new[] { "Проверяю...", "Checking..." } },
+      { "updDownloading", new[] { "Скачиваю обновление...", "Downloading the update..." } },
+      { "updFail", new[] { "Не удалось: {0}", "Failed: {0}" } },
+      { "updBalloon", new[] { "Доступна новая версия {0}. Нажмите, чтобы обновить.", "New version {0} is available. Click to update." } },
+      { "updated", new[] { "Exile Strip обновлён до версии {0}.", "Exile Strip has been updated to {0}." } },
+      { "autoUpd", new[] { "Проверять обновления автоматически", "Check for updates automatically" } },
       { "welcome", new[] { "Exile Strip работает в трее. Запустите Path of Exile в режиме Windowed — полоса появится сама.", "Exile Strip is running in the tray. Start Path of Exile in Windowed mode and the strip appears by itself." } },
       { "hiddenTip", new[] { "Полоса скрыта. Вернуть: {0} или значок в трее.", "Strip hidden. Bring it back with {0} or the tray icon." } },
       { "hiddenTipNoKey", new[] { "Полоса скрыта. Вернуть: значок Exile Strip в трее.", "Strip hidden. Bring it back with the Exile Strip tray icon." } },
@@ -184,7 +194,7 @@ namespace ExileStrip
   class Settings
   {
     public string Lang = "ru";
-    public bool Autostart = true, OnlyWithGame = true, DesktopIcon = true, YouTube = true, Music = true;
+    public bool Autostart = true, OnlyWithGame = true, DesktopIcon = true, YouTube = true, Music = true, AutoUpdate = true;
     public Dictionary<string, string> Hotkeys = new Dictionary<string, string>();
 
     public static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ExileStrip");
@@ -211,6 +221,7 @@ namespace ExileStrip
           if (d.TryGetValue("desktopIcon", out v) && v is bool) s.DesktopIcon = (bool)v;
           if (d.TryGetValue("youtube", out v) && v is bool) s.YouTube = (bool)v;
           if (d.TryGetValue("music", out v) && v is bool) s.Music = (bool)v;
+          if (d.TryGetValue("autoUpdate", out v) && v is bool) s.AutoUpdate = (bool)v;
           if (d.TryGetValue("hotkeys", out v))
           {
             var hk = v as Dictionary<string, object>;
@@ -231,7 +242,7 @@ namespace ExileStrip
         var d = new Dictionary<string, object>
         {
           { "lang", Lang }, { "autostart", Autostart }, { "onlyWithGame", OnlyWithGame }, { "desktopIcon", DesktopIcon },
-          { "youtube", YouTube }, { "music", Music }, { "hotkeys", Hotkeys },
+          { "youtube", YouTube }, { "music", Music }, { "autoUpdate", AutoUpdate }, { "hotkeys", Hotkeys },
         };
         File.WriteAllText(FileName, new JavaScriptSerializer().Serialize(d), new UTF8Encoding(false));
       }
@@ -1226,8 +1237,9 @@ h1, h2, h3, h4, .mantine-Title-root { color: #e0b864 !important; font-variant: s
   {
     readonly App app;
     readonly float k;
-    readonly Label title, info, aboutName, aboutVer, about1, about2, about3, langLabel;
-    readonly GoldButton close, save, cancel, quit, github, logs, uninstall;
+    readonly Label title, info, aboutName, aboutVer, about1, about2, about3, langLabel, updStatus;
+    readonly GoldButton close, save, cancel, quit, github, logs, uninstall, updBtn;
+    readonly Choice upd;
     readonly NavItem[] navs;
     readonly Panel[] pages;
     readonly Dictionary<string, HotkeyBox> boxes = new Dictionary<string, HotkeyBox>();
@@ -1330,7 +1342,9 @@ h1, h2, h3, h4, .mantine-Title-root { color: #e0b864 !important; font-variant: s
       yt.SetBounds(0, S(196), pw, S(34));
       mu = new Choice { K = k, Font = fText, Checked = app.Cfg.Music };
       mu.SetBounds(0, S(238), pw, S(34));
-      gp.Controls.AddRange(new Control[] { ru, en, auto, only, desk, yt, mu });
+      upd = new Choice { K = k, Font = fText, Checked = app.Cfg.AutoUpdate };
+      upd.SetBounds(0, S(280), pw, S(34));
+      gp.Controls.AddRange(new Control[] { ru, en, auto, only, desk, yt, mu, upd });
 
       // О программе.
       var ap = pages[2];
@@ -1345,9 +1359,13 @@ h1, h2, h3, h4, .mantine-Title-root { color: #e0b864 !important; font-variant: s
       about3 = new Label { ForeColor = Theme.C("#7a6845"), BackColor = Color.Transparent, Font = new Font(Theme.Serif, 9f) };
       about3.SetBounds(0, S(180), pw, S(40));
       ap.Controls.AddRange(new Control[] { aboutName, aboutVer, about1, about2, about3 });
-      github = Btn("", S(0), S(232), S(220), S(36), fBold, (s, e) => Open("https://github.com/GordeyGS/exile-strip"), ap);
-      logs = Btn("", S(232), S(232), S(220), S(36), fBold, (s, e) => { Directory.CreateDirectory(Settings.Dir); Open(Settings.Dir); }, ap);
-      uninstall = Btn("", S(0), S(286), S(260), S(36), fBold, (s, e) => app.UninstallFromSettings(this), ap);
+      updBtn = Btn("", S(0), S(232), S(260), S(36), fBold, (s, e) => { if (app.Pending != null) app.ApplyUpdate(); else app.CheckUpdates(true); }, ap);
+      updStatus = new Label { ForeColor = Theme.Gold, BackColor = Color.Transparent, Font = fText, TextAlign = ContentAlignment.MiddleLeft };
+      updStatus.SetBounds(S(272), S(232), pw - S(272), S(36));
+      ap.Controls.Add(updStatus);
+      github = Btn("", S(0), S(280), S(220), S(36), fBold, (s, e) => Open("https://github.com/" + Updater.Repo), ap);
+      logs = Btn("", S(232), S(280), S(220), S(36), fBold, (s, e) => { Directory.CreateDirectory(Settings.Dir); Open(Settings.Dir); }, ap);
+      uninstall = Btn("", S(0), S(334), S(260), S(36), fBold, (s, e) => app.UninstallFromSettings(this), ap);
       uninstall.Danger = true;
 
       // Кнопки снизу.
@@ -1389,6 +1407,8 @@ h1, h2, h3, h4, .mantine-Title-root { color: #e0b864 !important; font-variant: s
       desk.Text = Loc.Get("desktop");
       yt.Text = Loc.Get("ytOn");
       mu.Text = Loc.Get("muOn");
+      upd.Text = Loc.Get("autoUpd");
+      RefreshUpdate();
       aboutVer.Text = Loc.Get("version") + " " + Program.Version;
       about1.Text = Loc.Get("about1");
       about2.Text = Loc.Get("about2");
@@ -1399,6 +1419,13 @@ h1, h2, h3, h4, .mantine-Title-root { color: #e0b864 !important; font-variant: s
       save.Text = Loc.Get("save");
       cancel.Text = Loc.Get("cancel");
       foreach (Control c in Controls) c.Invalidate(true);
+    }
+
+    // Кнопка и строка состояния обновления в «О программе».
+    public void RefreshUpdate()
+    {
+      updBtn.Text = app.Pending != null ? string.Format(Loc.Get("updNow"), app.Pending.Version) : Loc.Get("checkUpd");
+      updStatus.Text = app.UpdStatus;
     }
 
     void ShowPage(int idx)
@@ -1420,6 +1447,7 @@ h1, h2, h3, h4, .mantine-Title-root { color: #e0b864 !important; font-variant: s
       s.DesktopIcon = desk.Checked;
       s.YouTube = yt.Checked;
       s.Music = mu.Checked;
+      s.AutoUpdate = upd.Checked;
       foreach (var id in Settings.HotkeyIds) s.Hotkeys[id] = boxes[id].Spec;
 
       // Одно сочетание на два действия не даём.
@@ -1477,7 +1505,13 @@ h1, h2, h3, h4, .mantine-Title-root { color: #e0b864 !important; font-variant: s
       try
       {
         Directory.CreateDirectory(Dir);
-        File.Copy(Application.ExecutablePath, Exe, true);
+        // Старая копия могла только что закрыться и ещё держать файл: пробуем несколько раз.
+        for (int i = 0; ; i++)
+        {
+          try { File.Copy(Application.ExecutablePath, Exe, true); break; }
+          catch (IOException) { if (i >= 20) throw; Thread.Sleep(250); }
+          catch (UnauthorizedAccessException) { if (i >= 20) throw; Thread.Sleep(250); }
+        }
         // Файлы старой версии (PowerShell-скрипт и его установщик).
         foreach (var old in new[] { "exile-strip.ps1", "exile-strip.vbs", "install.ps1", "install.cmd", "uninstall.cmd", "README.md" })
           try { File.Delete(Path.Combine(Dir, old)); } catch { }
@@ -1578,9 +1612,90 @@ h1, h2, h3, h4, .mantine-Title-root { color: #e0b864 !important; font-variant: s
     readonly NotifyIcon tray;
     readonly HotkeyWindow hk;
     SettingsForm settingsForm;
-    bool userHidden, forceShow, hiddenTipShown, quitting;
+    bool userHidden, forceShow, hiddenTipShown, quitting, balloonIsUpdate;
 
-    public App(bool welcome)
+    // ---- Обновления
+    public Updater.Release Pending;
+    public string UpdStatus = "";
+    bool updBusy;
+    readonly System.Windows.Forms.Timer updTimer = new System.Windows.Forms.Timer();
+
+    void Balloon(string text, bool isUpdate = false)
+    {
+      balloonIsUpdate = isUpdate;
+      tray.ShowBalloonTip(isUpdate ? 15000 : 8000, "Exile Strip", text, ToolTipIcon.Info);
+    }
+
+    void RefreshUpdateUi()
+    {
+      BuildMenu();
+      if (settingsForm != null && !settingsForm.IsDisposed) settingsForm.RefreshUpdate();
+    }
+
+    // manual — нажали кнопку: показываем и «последняя версия», и ошибки.
+    public void CheckUpdates(bool manual)
+    {
+      if (updBusy || quitting) return;
+      updBusy = true;
+      if (manual) { UpdStatus = Loc.Get("updChecking"); RefreshUpdateUi(); }
+      ThreadPool.QueueUserWorkItem(_ =>
+      {
+        Updater.Release r = null;
+        string err = null;
+        try { r = Updater.Latest(); } catch (Exception e) { err = e.Message; }
+        try
+        {
+          Strip.BeginInvoke((Action)(() =>
+          {
+            updBusy = false;
+            if (err != null)
+            {
+              Log("update check: " + err);
+              if (manual) UpdStatus = string.Format(Loc.Get("updFail"), err);
+            }
+            else if (r.IsNewer && r.Url != null)
+            {
+              bool fresh = Pending == null || Pending.Version != r.Version;
+              Pending = r;
+              UpdStatus = string.Format(Loc.Get("updAvail"), r.Version);
+              if (fresh && !manual) Balloon(string.Format(Loc.Get("updBalloon"), r.Version), true);
+            }
+            else UpdStatus = manual ? Loc.Get("updLatest") + " (" + Program.Version + ")" : "";
+            RefreshUpdateUi();
+          }));
+        }
+        catch { }
+      });
+    }
+
+    public void ApplyUpdate()
+    {
+      if (Pending == null || updBusy) return;
+      updBusy = true;
+      UpdStatus = Loc.Get("updDownloading");
+      RefreshUpdateUi();
+      var r = Pending;
+      ThreadPool.QueueUserWorkItem(_ =>
+      {
+        try { Updater.Apply(r); }   // новый exe сам попросит эту копию закрыться
+        catch (Exception e)
+        {
+          Log("update: " + e.Message);
+          try
+          {
+            Strip.BeginInvoke((Action)(() =>
+            {
+              updBusy = false;
+              UpdStatus = string.Format(Loc.Get("updFail"), e.Message);
+              RefreshUpdateUi();
+            }));
+          }
+          catch { }
+        }
+      });
+    }
+
+    public App(string mode)
     {
       Cfg = Settings.Load();
       Loc.Lang = Cfg.Lang;
@@ -1592,6 +1707,7 @@ h1, h2, h3, h4, .mantine-Title-root { color: #e0b864 !important; font-variant: s
 
       tray = new NotifyIcon { Icon = TrayIcon(), Text = "Exile Strip", Visible = true };
       tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) ShowSettings(); };
+      tray.BalloonTipClicked += (s, e) => { if (balloonIsUpdate) ApplyUpdate(); };
       BuildMenu();
 
       hk = new HotkeyWindow();
@@ -1600,8 +1716,14 @@ h1, h2, h3, h4, .mantine-Title-root { color: #e0b864 !important; font-variant: s
 
       Installer.Sync(Cfg);
       ListenSignals();
-      if (welcome) tray.ShowBalloonTip(10000, "Exile Strip", Loc.Get("welcome"), ToolTipIcon.Info);
+      if (mode == "welcome") Balloon(Loc.Get("welcome"));
+      else if (mode == "updated") Balloon(string.Format(Loc.Get("updated"), Program.Version));
       Strip.StartTimer();
+
+      // Автопроверка: через 20 с после старта, потом раз в 6 часов.
+      updTimer.Interval = 20000;
+      updTimer.Tick += (s, e) => { updTimer.Interval = 6 * 3600 * 1000; if (Cfg.AutoUpdate) CheckUpdates(false); };
+      updTimer.Start();
       Log("start " + Program.Version + " (pid " + Process.GetCurrentProcess().Id + ")");
     }
 
@@ -1639,6 +1761,14 @@ h1, h2, h3, h4, .mantine-Title-root { color: #e0b864 !important; font-variant: s
       m.Items.Add(settings);
       m.Items.Add(item(Loc.Get("menuToggle"), (s, e) => ToggleStrip()));
       m.Items.Add(new ToolStripSeparator());
+      if (Pending != null)
+      {
+        var up = item(string.Format(Loc.Get("updNow"), Pending.Version), (s, e) => ApplyUpdate());
+        up.Font = new Font(Theme.Serif, 10.5f, FontStyle.Bold);
+        up.ForeColor = Theme.C("#fff0c8");
+        m.Items.Add(up);
+      }
+      else m.Items.Add(item(Loc.Get("checkUpd"), (s, e) => { CheckUpdates(true); ShowSettings(2); }));
       m.Items.Add(item(Loc.Get("menuQuit"), (s, e) => Quit()));
       var old = tray.ContextMenuStrip;
       tray.ContextMenuStrip = m;
@@ -1761,6 +1891,7 @@ h1, h2, h3, h4, .mantine-Title-root { color: #e0b864 !important; font-variant: s
       if (quitting) return;
       quitting = true;
       if (settingsForm != null && !settingsForm.IsDisposed) settingsForm.Close();
+      updTimer.Stop();
       hk.Dispose();
       tray.Visible = false;
       tray.Dispose();
@@ -1778,7 +1909,7 @@ h1, h2, h3, h4, .mantine-Title-root { color: #e0b864 !important; font-variant: s
   // ---------------------------------------------------------------- Точка входа
   static class Program
   {
-    public const string Version = "2.1.0";
+    public const string Version = "2.2.0";
     const string MutexName = @"Local\ExileStrip.App";
 
     [STAThread]
@@ -1806,7 +1937,7 @@ h1, h2, h3, h4, .mantine-Title-root { color: #e0b864 !important; font-variant: s
         StopRunning();
         if (Installer.Install())
         {
-          Process.Start(new ProcessStartInfo(Installer.Exe, "--welcome") { UseShellExecute = false, WorkingDirectory = Installer.Dir });
+          Process.Start(new ProcessStartInfo(Installer.Exe, has("--updated") ? "--updated" : "--welcome") { UseShellExecute = false, WorkingDirectory = Installer.Dir });
           return;
         }
       }
@@ -1820,7 +1951,7 @@ h1, h2, h3, h4, .mantine-Title-root { color: #e0b864 !important; font-variant: s
         return;
       }
       KillScriptStrips();
-      try { Application.Run(new App(has("--welcome"))); }
+      try { Application.Run(new App(has("--welcome") ? "welcome" : has("--updated") ? "updated" : "")); }
       catch (Exception e) { App.Log("ERROR: " + e); }
       GC.KeepAlive(mutex);
     }
