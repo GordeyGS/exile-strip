@@ -155,31 +155,36 @@ function Draw-Gem($g, $x, $y, $r, $fill, $edge) {
     (New-Object System.Drawing.PointF($x, ($y - $r))), (New-Object System.Drawing.PointF(($x + $r), $y)),
     (New-Object System.Drawing.PointF($x, ($y + $r))), (New-Object System.Drawing.PointF(($x - $r), $y)))
   $b = New-Object System.Drawing.SolidBrush($fill); $g.FillPolygon($b, $pts); $b.Dispose()
-  $p = New-Object System.Drawing.Pen($edge); $g.DrawPolygon($p, $pts); $p.Dispose()
+  $p = New-Object System.Drawing.Pen($edge, (T 1)); $g.DrawPolygon($p, $pts); $p.Dispose()
 }
+
+# Толщина линии и размер ромба растут вместе с колонкой (на 4K при 150% линии в 1,5 раза толще).
+function T($v) { [single][math]::Max(1, [math]::Round($v * $script:k)) }
 
 # Двойная рамка: тёмная бронза снаружи, золото внутри, ромбы по углам.
 function Draw-Frame($g, [System.Drawing.Rectangle]$r) {
-  $outer = New-Object System.Drawing.Pen($bronze, 2)
-  $inner = New-Object System.Drawing.Pen((C '#7a5f30'), 1)
+  $outer = New-Object System.Drawing.Pen($bronze, (T 2))
+  $inner = New-Object System.Drawing.Pen((C '#7a5f30'), (T 1))
   $g.DrawRectangle($outer, $r)
-  $g.DrawRectangle($inner, (New-Object System.Drawing.Rectangle(($r.X + 4), ($r.Y + 4), ($r.Width - 8), ($r.Height - 8))))
+  $in = S 4
+  $g.DrawRectangle($inner, (New-Object System.Drawing.Rectangle(($r.X + $in), ($r.Y + $in), ($r.Width - 2 * $in), ($r.Height - 2 * $in))))
   $outer.Dispose(); $inner.Dispose()
   foreach ($pt in @(@($r.Left, $r.Top), @($r.Right, $r.Top), @($r.Left, $r.Bottom), @($r.Right, $r.Bottom))) {
-    Draw-Gem $g $pt[0] $pt[1] 5 $bronzeDk $gold
+    Draw-Gem $g $pt[0] $pt[1] (T 5) $bronzeDk $gold
   }
 }
 
 # Горизонтальный разделитель, угасающий к краям, с ромбом в центре.
 function Draw-Divider($g, $x1, $x2, $y) {
-  $rect = New-Object System.Drawing.Rectangle($x1, ($y - 1), ($x2 - $x1), 2)
+  $th = [int](T 2)
+  $rect = New-Object System.Drawing.Rectangle($x1, ($y - [int]($th / 2)), ($x2 - $x1), $th)
   $lg = New-Object System.Drawing.Drawing2D.LinearGradientBrush($rect, $bronzeDk, $bronzeDk, 0.0)
   $blend = New-Object System.Drawing.Drawing2D.ColorBlend
   $blend.Colors = [System.Drawing.Color[]]@($bronzeDk, $gold, $bronzeDk)
   $blend.Positions = [single[]]@(0, 0.5, 1)
   $lg.InterpolationColors = $blend
   $g.FillRectangle($lg, $rect); $lg.Dispose()
-  Draw-Gem $g (($x1 + $x2) / 2) $y 4 $bronzeDk $goldLight
+  Draw-Gem $g (($x1 + $x2) / 2) $y (T 4) $bronzeDk $goldLight
 }
 
 $form.Add_Paint({
@@ -194,10 +199,10 @@ $form.Add_Paint({
   # Рамка левой колонки и разделитель между её секциями.
   Draw-Frame $g (New-Object System.Drawing.Rectangle((S 10), (S 12), ($script:colW - (S 22)), ($cs.Height - (S 24))))
   Draw-Divider $g (S 30) ($script:colW - (S 32)) (S 104)
-  $sep = New-Object System.Drawing.Pen($bronze); $g.DrawLine($sep, (S 176), (S 26), (S 176), (S 92)); $sep.Dispose()
+  $sep = New-Object System.Drawing.Pen($bronze, (T 1)); $g.DrawLine($sep, (S 176), (S 26), (S 176), (S 92)); $sep.Dispose()
   # Рамка вокруг трекера.
-  $hb = $wealthHost.Bounds
-  Draw-Frame $g (New-Object System.Drawing.Rectangle(($hb.X - 6), ($hb.Y - 6), ($hb.Width + 11), ($hb.Height + 11)))
+  $hb = $wealthHost.Bounds; $o = S 6
+  Draw-Frame $g (New-Object System.Drawing.Rectangle(($hb.X - $o), ($hb.Y - $o), ($hb.Width + 2 * $o - 1), ($hb.Height + 2 * $o - 1)))
 })
 
 # Кнопка в стиле игры: тёмный градиент, бронзовая рамка, светлеет под мышью.
@@ -221,12 +226,13 @@ function New-Btn($text, $w, $onClick) {
     $c2 = if ($hot) { C '#1e140a' } else { C '#0d0906' }
     $fill = New-Object System.Drawing.Drawing2D.LinearGradientBrush($r, $c1, $c2, 90.0)
     $g.FillRectangle($fill, $r); $fill.Dispose()
-    $edge = New-Object System.Drawing.Pen($(if ($hot) { $gold } else { $bronze }), 1)
-    $g.DrawRectangle($edge, 0, 0, ($r.Width - 1), ($r.Height - 1)); $edge.Dispose()
-    $hi = New-Object System.Drawing.Pen((C '#6b5228'), 1)
-    $g.DrawLine($hi, 2, 2, ($r.Width - 3), 2); $hi.Dispose()
-    Draw-Gem $g 6 ($r.Height / 2) 3 $bronzeDk $(if ($hot) { $goldLight } else { $gold })
-    Draw-Gem $g ($r.Width - 7) ($r.Height / 2) 3 $bronzeDk $(if ($hot) { $goldLight } else { $gold })
+    $lw = T 1; $half = [int][math]::Floor($lw / 2)
+    $edge = New-Object System.Drawing.Pen($(if ($hot) { $gold } else { $bronze }), $lw)
+    $g.DrawRectangle($edge, $half, $half, ($r.Width - 1 - 2 * $half), ($r.Height - 1 - 2 * $half)); $edge.Dispose()
+    $hi = New-Object System.Drawing.Pen((C '#6b5228'), $lw)
+    $g.DrawLine($hi, (S 2), (S 2), ($r.Width - (S 3)), (S 2)); $hi.Dispose()
+    Draw-Gem $g (S 6) ($r.Height / 2) (T 3) $bronzeDk $(if ($hot) { $goldLight } else { $gold })
+    Draw-Gem $g ($r.Width - (S 7)) ($r.Height / 2) (T 3) $bronzeDk $(if ($hot) { $goldLight } else { $gold })
     $tc = if ($hot) { C '#fff0c8' } else { $this.ForeColor }
     [System.Windows.Forms.TextRenderer]::DrawText($g, $this.Text, $this.Font, $r, $tc, [System.Windows.Forms.TextFormatFlags]'HorizontalCenter, VerticalCenter')
   })
@@ -274,7 +280,7 @@ if (-not $edgeExe) {
 $edgeData  = Join-Path $env:LOCALAPPDATA 'ExileStrip\edge'
 $wealthUrl = 'https://wealthyexile.com/stash'
 $cdpPort   = 9333      # порт отладки Edge, только localhost: через него полоса жмёт кнопки на странице
-$titleCut  = 30        # высота заголовка, который рисует Edge
+$titleCut  = 30        # высота заголовка, который рисует Edge, при 100%; растёт с масштабом Windows
 $script:wealthHwnd = [IntPtr]::Zero
 
 function Start-Wealth {
@@ -299,7 +305,8 @@ function Get-WealthWindow {
 function Set-WealthPlace {
   $h = Get-WealthWindow
   if ($h -ne [IntPtr]::Zero) {
-    [W]::Embed($h, $wealthHost.Handle, $wealthHost.ClientSize.Width, $wealthHost.ClientSize.Height, $titleCut)
+    $cut = [int][math]::Round($titleCut * $script:dpi)
+    [W]::Embed($h, $wealthHost.Handle, $wealthHost.ClientSize.Width, $wealthHost.ClientSize.Height, $cut)
   }
 }
 
