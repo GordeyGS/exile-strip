@@ -20,13 +20,15 @@
 - Закрывает всё под игрой, включая панель задач. Полоса появляется, когда запущена игра, и прячется, когда её закрыли.
 - Слева: часы, секундомер (Старт/Пауза, Сброс), «Обновить график», «Скрыть» и ⚙ настройки.
 - Справа: страница WealthyExile `/stash` в тёмно-золотой теме. «Обновить график» нажимает на сайте кнопку синхронизации стеша, а не перезагружает страницу.
+- **YouTube-плеер** на странице трекера: вставьте ссылку на видео или плейлист, она запомнится (✎ — сменить). Встаёт справа от иконок в карточке Breakdown, если там хватает места, иначе в левую колонку.
+- **Музыкальный плеер** под правой кнопкой «Go premium»: показывает, что играет в Windows (Spotify, Яндекс Музыка, YouTube в браузере, сам YouTube-плеер), с обложкой. Кнопки ⏮ ⏯ ⏭, перемотка кликом по полосе. Нужна Windows 10 версии 1809 или новее.
 
 ## Настройки
 
 Значок в трее (левый клик) или ⚙ на полосе.
 
 - **Горячие клавиши.** По умолчанию: `Ctrl+Alt+S` показать/скрыть полосу, `Ctrl+Alt+W` секундомер старт/пауза, `Ctrl+Alt+R` сброс, `Ctrl+Alt+U` обновить график. Нажмите на поле и затем сочетание; Backspace очищает.
-- **Основные.** Язык (русский/английский), запуск вместе с Windows, показывать полосу только с игрой, ярлык на рабочем столе.
+- **Основные.** Язык (русский/английский), запуск вместе с Windows, показывать полосу только с игрой, ярлык на рабочем столе, YouTube-плеер и музыкальный плеер.
 - **О программе.** Версия, ссылки и удаление.
 
 **Удаление:** Настройки → О программе → «Удалить Exile Strip», или «Параметры Windows → Приложения».
@@ -37,7 +39,7 @@
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-Собирает `dist\ExileStrip.exe` компилятором C#, который есть в любой Windows 10/11 (.NET Framework 4.8). Исходник один: `src\ExileStrip.cs`.
+Собирает `dist\ExileStrip.exe` компилятором C#, который есть в любой Windows 10/11 (.NET Framework 4.8). Исходники в `src\`.
 
 ## Как это устроено
 
@@ -68,13 +70,15 @@ Nothing else to install: Windows 10 or 11 with the built-in Microsoft Edge is en
 - Covers everything under the game, including the taskbar. Shows up when the game runs and hides when it closes.
 - Left: clock, stopwatch (Start/Pause, Reset), "Refresh chart", "Hide" and ⚙ settings.
 - Right: the WealthyExile `/stash` page in a dark gold theme. "Refresh chart" clicks the site's stash sync button instead of reloading the page.
+- **YouTube player** on the tracker page: paste a video or playlist link, it is remembered (✎ to change). Sits right of the icons in the Breakdown card when there is room, otherwise in the left column.
+- **Music player** under the right "Go premium" button: shows whatever plays in Windows (Spotify, browsers, the YouTube player itself) with cover art, ⏮ ⏯ ⏭ buttons and click-to-seek. Needs Windows 10 1809 or newer.
 
 ### Settings
 
 Tray icon (left click) or ⚙ on the strip.
 
 - **Hotkeys.** Defaults: `Ctrl+Alt+S` show/hide strip, `Ctrl+Alt+W` stopwatch start/pause, `Ctrl+Alt+R` reset, `Ctrl+Alt+U` refresh chart. Click a field, then press the keys; Backspace clears.
-- **General.** Language (Russian/English), start with Windows, show the strip only with the game, desktop shortcut.
+- **General.** Language (Russian/English), start with Windows, show the strip only with the game, desktop shortcut, YouTube and music players.
 - **About.** Version, links and uninstall.
 
 **Uninstall:** Settings → About → "Uninstall Exile Strip", or Windows Settings → Apps.
@@ -85,7 +89,7 @@ Tray icon (left click) or ⚙ on the strip.
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-Builds `dist\ExileStrip.exe` with the C# compiler that ships with every Windows 10/11 (.NET Framework 4.8). Single source file: `src\ExileStrip.cs`.
+Builds `dist\ExileStrip.exe` with the C# compiler that ships with every Windows 10/11 (.NET Framework 4.8). Sources are in `src\`.
 
 ---
 

@@ -45,10 +45,13 @@ $bw.Close()
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if (-not (Test-Path $csc)) { $csc = "$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\csc.exe" }
 $src = Join-Path $PSScriptRoot 'src'
+$fw = Split-Path $csc
+$wm = "$env:WINDIR\System32\WinMetadata"   # описания API Windows (медиа-сессии) есть в любой Windows 10/11
 & $csc /nologo /target:winexe /optimize+ /codepage:65001 /platform:anycpu `
   "/out:$(Join-Path $Out 'ExileStrip.exe')" "/win32icon:$ico" "/win32manifest:$(Join-Path $src 'app.manifest')" `
   /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Management.dll /r:System.Web.Extensions.dll `
-  /r:Microsoft.CSharp.dll /r:System.Core.dll `
-  (Join-Path $src 'ExileStrip.cs')
+  /r:Microsoft.CSharp.dll /r:System.Core.dll "/r:$fw\System.Runtime.dll" `
+  "/r:$wm\Windows.Foundation.winmd" "/r:$wm\Windows.Media.winmd" "/r:$wm\Windows.Storage.winmd" `
+  (Join-Path $src '*.cs')
 if ($LASTEXITCODE -ne 0) { throw "csc завершился с кодом $LASTEXITCODE" }
 Get-Item (Join-Path $Out 'ExileStrip.exe') | Select-Object Name, Length, LastWriteTime

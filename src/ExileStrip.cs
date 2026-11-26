@@ -22,8 +22,8 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyTitle("Exile Strip")]
 [assembly: System.Reflection.AssemblyProduct("Exile Strip")]
 [assembly: System.Reflection.AssemblyDescription("Dark strip under windowed Path of Exile: clock, stopwatch, WealthyExile tracker")]
-[assembly: System.Reflection.AssemblyVersion("2.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.1.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.1.0.0")]
 
 namespace ExileStrip
 {
@@ -153,6 +153,8 @@ namespace ExileStrip
       { "autostart", new[] { "Запускать вместе с Windows", "Start with Windows" } },
       { "onlyGame", new[] { "Показывать полосу, только когда запущена игра", "Show the strip only while the game is running" } },
       { "desktop", new[] { "Ярлык на рабочем столе", "Desktop shortcut" } },
+      { "ytOn", new[] { "YouTube-плеер в карточке Breakdown", "YouTube player in the Breakdown card" } },
+      { "muOn", new[] { "Музыкальный плеер (то, что играет в Windows)", "Music player (whatever plays in Windows)" } },
       { "save", new[] { "Сохранить", "Save" } },
       { "cancel", new[] { "Отмена", "Cancel" } },
       { "quit", new[] { "Выход", "Quit" } },
@@ -182,7 +184,7 @@ namespace ExileStrip
   class Settings
   {
     public string Lang = "ru";
-    public bool Autostart = true, OnlyWithGame = true, DesktopIcon = true;
+    public bool Autostart = true, OnlyWithGame = true, DesktopIcon = true, YouTube = true, Music = true;
     public Dictionary<string, string> Hotkeys = new Dictionary<string, string>();
 
     public static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ExileStrip");
@@ -207,6 +209,8 @@ namespace ExileStrip
           if (d.TryGetValue("autostart", out v) && v is bool) s.Autostart = (bool)v;
           if (d.TryGetValue("onlyWithGame", out v) && v is bool) s.OnlyWithGame = (bool)v;
           if (d.TryGetValue("desktopIcon", out v) && v is bool) s.DesktopIcon = (bool)v;
+          if (d.TryGetValue("youtube", out v) && v is bool) s.YouTube = (bool)v;
+          if (d.TryGetValue("music", out v) && v is bool) s.Music = (bool)v;
           if (d.TryGetValue("hotkeys", out v))
           {
             var hk = v as Dictionary<string, object>;
@@ -226,7 +230,8 @@ namespace ExileStrip
         Directory.CreateDirectory(Dir);
         var d = new Dictionary<string, object>
         {
-          { "lang", Lang }, { "autostart", Autostart }, { "onlyWithGame", OnlyWithGame }, { "desktopIcon", DesktopIcon }, { "hotkeys", Hotkeys },
+          { "lang", Lang }, { "autostart", Autostart }, { "onlyWithGame", OnlyWithGame }, { "desktopIcon", DesktopIcon },
+          { "youtube", YouTube }, { "music", Music }, { "hotkeys", Hotkeys },
         };
         File.WriteAllText(FileName, new JavaScriptSerializer().Serialize(d), new UTF8Encoding(false));
       }
@@ -623,7 +628,26 @@ namespace ExileStrip
     }
 
     // Выполняет JavaScript на открытой странице WealthyExile, возвращает строковый результат.
+    // Адрес вкладки запоминаем: виджеты обращаются к странице несколько раз в секунду.
+    static volatile string cachedWs;
+
     public static string Eval(string js)
+    {
+      var ws = cachedWs ?? FindTab();
+      try
+      {
+        var r = EvalAt(ws, js);
+        cachedWs = ws;
+        return r;
+      }
+      catch
+      {
+        cachedWs = null;
+        throw;
+      }
+    }
+
+    static string FindTab()
     {
       var req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + Port + "/json");
       req.Timeout = 2000;
@@ -639,6 +663,12 @@ namespace ExileStrip
         { wsUrl = Get(t, "webSocketDebuggerUrl") as string; break; }
       }
       if (wsUrl == null) throw new Exception("WealthyExile tab not found");
+      return wsUrl;
+    }
+
+    static string EvalAt(string wsUrl, string js)
+    {
+      var ser = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
       using (var ws = new ClientWebSocket())
       {
         if (!ws.ConnectAsync(new Uri(wsUrl), CancellationToken.None).Wait(3000)) throw new Exception("no connection to Edge");
@@ -805,6 +835,8 @@ h1, h2, h3, h4, .mantine-Title-root { color: #e0b864 !important; font-variant: s
 
       tick.Interval = 250;
       tick.Tick += (s, e) => OnTick();
+      var wt = new Thread(WidgetLoop) { IsBackground = true, Name = "widgets" };
+      wt.Start();
     }
 
     // Без кнопки на панели задач и в Alt+Tab.
@@ -949,6 +981,7 @@ h1, h2, h3, h4, .mantine-Title-root { color: #e0b864 !important; font-variant: s
     void OnTick()
     {
       n++;
+      SyncWidgetFlags();
       if (n % 8 == 1)
       {
         game = FindGame();
@@ -966,6 +999,90 @@ h1, h2, h3, h4, .mantine-Title-root { color: #e0b864 !important; font-variant: s
         bRefresh.Text = Loc.Get("refresh");
       }
       if (n % 12 == 6) SetTheme();   // после перезагрузки страницы тема ставится заново
+    }
+
+    // ---- Виджеты на странице: YouTube и музыкальный плеер (фоновый поток, ~0,7 с)
+    volatile bool wActive, wYt, wMu;
+    volatile string wLang = "ru";
+
+    void SyncWidgetFlags()
+    {
+      wActive = Visible && wealth != IntPtr.Zero;
+      wYt = app.Cfg.YouTube;
+      wMu = app.Cfg.Music;
+      wLang = Loc.Lang;
+    }
+
+    // Тип Media трогаем только в этих методах: на старой Windows без медиа-сессий ошибка загрузки
+    // вылетит здесь, внутри try, а не уронит весь поток.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static Dictionary<string, object> MediaState(ref object m, string thumb)
+    {
+      if (m == null) m = new Media();
+      return ((Media)m).State(thumb);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static void MediaCommand(object m, string a, double f) { ((Media)m).Command(a, f); }
+
+    void WidgetLoop()
+    {
+      object media = null;
+      bool mediaBroken = false;
+      string pageThumb = "";
+      var ser = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+      DateTime lastErrLog = DateTime.MinValue;
+      bool wasOn = false;
+      while (true)
+      {
+        Thread.Sleep(700);
+        bool on = wActive && (wYt || wMu);
+        // Выключили в настройках — один раз убираем виджеты со страницы.
+        if (!on && !(wasOn && wActive)) { wasOn = false; continue; }
+        wasOn = on;
+        try
+        {
+          Dictionary<string, object> st = null;
+          if (wMu && on && !mediaBroken)
+          {
+            try { st = MediaState(ref media, pageThumb); }
+            catch (Exception e)
+            {
+              if (e is TypeLoadException || e is FileNotFoundException || e is MissingMethodException || e is BadImageFormatException)
+              { mediaBroken = true; App.Log("media unavailable: " + e.Message); }   // Windows старше 10 1809
+              else
+              {
+                st = new Dictionary<string, object> { { "none", true } };
+                if ((DateTime.Now - lastErrLog).TotalMinutes > 5) { App.Log("media: " + e.Message); lastErrLog = DateTime.Now; }
+              }
+            }
+          }
+          if (wMu && mediaBroken) st = new Dictionary<string, object> { { "none", true } };
+          var args = new Dictionary<string, object> { { "lang", wLang }, { "yt", on && wYt }, { "mu", on && wMu }, { "st", st } };
+          var res = Cdp.Eval(Widgets.Js + ";\nwindow.__exs.run(" + ser.Serialize(args) + ")");
+          if (string.IsNullOrEmpty(res)) continue;
+          var d = ser.Deserialize<Dictionary<string, object>>(res);
+          object v;
+          pageThumb = d.TryGetValue("k", out v) ? (v as string ?? "") : "";
+          var cmds = d.TryGetValue("c", out v) ? v as System.Collections.ArrayList : null;
+          if (cmds != null && media != null)
+            foreach (var c in cmds)
+            {
+              var cd = c as Dictionary<string, object>;
+              if (cd == null) continue;
+              object a, f;
+              cd.TryGetValue("a", out a);
+              cd.TryGetValue("f", out f);
+              try { MediaCommand(media, a as string, f == null ? 0 : Convert.ToDouble(f)); }
+              catch (Exception e) { App.Log("media cmd: " + e.Message); }
+            }
+        }
+        catch (Exception e)
+        {
+          if ((DateTime.Now - lastErrLog).TotalMinutes > 5) { App.Log("widgets: " + e.Message); lastErrLog = DateTime.Now; }
+          Thread.Sleep(2000);
+        }
+      }
     }
 
     public void UpdateVisibility()
@@ -1116,7 +1233,7 @@ h1, h2, h3, h4, .mantine-Title-root { color: #e0b864 !important; font-variant: s
     readonly Dictionary<string, HotkeyBox> boxes = new Dictionary<string, HotkeyBox>();
     readonly Dictionary<string, Label> rowLabels = new Dictionary<string, Label>();
     readonly Dictionary<string, Label> busy = new Dictionary<string, Label>();
-    readonly Choice ru, en, auto, only, desk;
+    readonly Choice ru, en, auto, only, desk, yt, mu;
 
     int S(double v) { return Theme.S(k, v); }
 
@@ -1209,7 +1326,11 @@ h1, h2, h3, h4, .mantine-Title-root { color: #e0b864 !important; font-variant: s
       only.SetBounds(0, S(98), pw, S(34));
       desk = new Choice { K = k, Font = fText, Checked = app.Cfg.DesktopIcon };
       desk.SetBounds(0, S(140), pw, S(34));
-      gp.Controls.AddRange(new Control[] { ru, en, auto, only, desk });
+      yt = new Choice { K = k, Font = fText, Checked = app.Cfg.YouTube };
+      yt.SetBounds(0, S(196), pw, S(34));
+      mu = new Choice { K = k, Font = fText, Checked = app.Cfg.Music };
+      mu.SetBounds(0, S(238), pw, S(34));
+      gp.Controls.AddRange(new Control[] { ru, en, auto, only, desk, yt, mu });
 
       // О программе.
       var ap = pages[2];
@@ -1266,6 +1387,8 @@ h1, h2, h3, h4, .mantine-Title-root { color: #e0b864 !important; font-variant: s
       auto.Text = Loc.Get("autostart");
       only.Text = Loc.Get("onlyGame");
       desk.Text = Loc.Get("desktop");
+      yt.Text = Loc.Get("ytOn");
+      mu.Text = Loc.Get("muOn");
       aboutVer.Text = Loc.Get("version") + " " + Program.Version;
       about1.Text = Loc.Get("about1");
       about2.Text = Loc.Get("about2");
@@ -1295,6 +1418,8 @@ h1, h2, h3, h4, .mantine-Title-root { color: #e0b864 !important; font-variant: s
       s.Autostart = auto.Checked;
       s.OnlyWithGame = only.Checked;
       s.DesktopIcon = desk.Checked;
+      s.YouTube = yt.Checked;
+      s.Music = mu.Checked;
       foreach (var id in Settings.HotkeyIds) s.Hotkeys[id] = boxes[id].Spec;
 
       // Одно сочетание на два действия не даём.
@@ -1653,7 +1778,7 @@ h1, h2, h3, h4, .mantine-Title-root { color: #e0b864 !important; font-variant: s
   // ---------------------------------------------------------------- Точка входа
   static class Program
   {
-    public const string Version = "2.0.0";
+    public const string Version = "2.1.0";
     const string MutexName = @"Local\ExileStrip.App";
 
     [STAThread]
