@@ -6,6 +6,22 @@ New-Item -ItemType Directory -Force (Split-Path $logFile) | Out-Null
 Add-Content $logFile "$(Get-Date -Format s) start (pid $PID)"
 trap { Add-Content $logFile "$(Get-Date -Format s) ERROR: $_`n$($_.ScriptStackTrace)"; break }
 
+# --- Язык: ru / en, хранится в settings.json рядом с логом ---
+$settingsFile = Join-Path $env:LOCALAPPDATA 'ExileStrip\settings.json'
+$script:lang = 'ru'
+if (Test-Path $settingsFile) {
+  try { $saved = Get-Content $settingsFile -Raw | ConvertFrom-Json; if ($saved.lang -in 'ru', 'en') { $script:lang = $saved.lang } } catch { }
+}
+$texts = @{
+  ru = @{ time = 'ВРЕМЯ'; sw = 'СЕКУНДОМЕР'; start = 'Старт'; pause = 'Пауза'; reset = 'Сброс'; refresh = 'Обновить график'
+          close = 'Закрыть'; opening = 'Открываю...'; syncing = 'Синхронизирую...'; limited = 'Лимит сайта, позже'
+          nobtn = 'Кнопка не найдена'; noedge = 'Нет связи с Edge'; windowed = 'В игре включите Mode: Windowed' }
+  en = @{ time = 'TIME'; sw = 'STOPWATCH'; start = 'Start'; pause = 'Pause'; reset = 'Reset'; refresh = 'Refresh chart'
+          close = 'Close'; opening = 'Opening...'; syncing = 'Syncing...'; limited = 'Rate limited, try later'
+          nobtn = 'Button not found'; noedge = 'No link to Edge'; windowed = 'Set game Mode to Windowed' }
+}
+function L([string]$key) { $texts[$script:lang][$key] }
+
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @"
 using System;
@@ -29,14 +45,17 @@ public static class W {
   const int GWL_STYLE = -16, GWL_EXSTYLE = -20;
   const int FRAME = 0x00C00000 | 0x00040000 | 0x00080000 | 0x00020000 | 0x00010000;
 
-  // Убирает у окна игры заголовок и рамку и прижимает его к верху экрана.
-  public static void MakeBorderless(IntPtr h, int screenW) {
+  // Вписывает окно игры в прямоугольник без рамки и заголовка.
+  // true, если окно уже стоит ровно там (ничего не делали).
+  public static bool FitGame(IntPtr h, int x, int y, int w, int hh) {
     int s = GetWindowLong(h, GWL_STYLE);
-    if ((s & 0x00C00000) == 0) return;
-    RECT c; GetClientRect(h, out c);
-    SetWindowLong(h, GWL_STYLE, s & ~FRAME);
-    int w = c.R - c.L, hh = c.B - c.T;
-    SetWindowPos(h, IntPtr.Zero, (screenW - w) / 2, 0, w, hh, 0x0020 | 0x0004 | 0x0010);
+    RECT r; GetWindowRect(h, out r);
+    bool framed = (s & FRAME) != 0;
+    if (!framed && r.L == x && r.T == y && r.R - r.L == w && r.B - r.T == hh) return true;
+    uint f = 0x0004 | 0x0010;
+    if (framed) { SetWindowLong(h, GWL_STYLE, s & ~FRAME); f |= 0x0020; }
+    SetWindowPos(h, IntPtr.Zero, x, y, w, hh, f);
+    return false;
   }
 
   // Делает окно Edge дочерним окном полосы. Заголовок, который Edge рисует сам,
@@ -195,14 +214,16 @@ $script:k = 1.0
 $script:colW = $baseColW
 function S($v) { [int][math]::Round($v * $script:k) }
 
-$clockTitle = New-Label 'ВРЕМЯ' 9 $parchment
+$clockTitle = New-Label (L time) 9 $parchment
 $clock      = New-Label '00:00' 26 $gold
-$swTitle    = New-Label 'СЕКУНДОМЕР' 9 $parchment
+$swTitle    = New-Label (L sw) 9 $parchment
 $swLabel    = New-Label '00:00:00' 26 $gold
+$hint       = New-Label (L windowed) 8 (C '#d06048')
+$hint.Visible = $false
 
 $sw = New-Object System.Diagnostics.Stopwatch
-$btnStart = New-Btn 'Старт' 150 { if ($sw.IsRunning) { $sw.Stop(); $btnStart.Text = 'Старт' } else { $sw.Start(); $btnStart.Text = 'Пауза' }; $btnStart.Invalidate() }
-$btnReset = New-Btn 'Сброс' 150 { $sw.Reset(); $btnStart.Text = 'Старт'; $btnStart.Invalidate(); $swLabel.Text = '00:00:00' }
+$btnStart = New-Btn (L start) 150 { if ($sw.IsRunning) { $sw.Stop() } else { $sw.Start() }; Set-Texts }
+$btnReset = New-Btn (L reset) 150 { $sw.Reset(); Set-Texts; $swLabel.Text = '00:00:00' }
 
 # --- Правая часть: WealthyExile в отдельном Edge со своим профилем, встроенный в полосу ---
 $wealthHost = New-Object System.Windows.Forms.Panel
@@ -349,20 +370,39 @@ function Show-RefreshState([string]$text) {
 }
 
 # Жмёт на сайте кнопку синхронизации стеша (стрелка рядом с «Synced ...»).
-$btnRefresh = New-Btn 'Обновить график' 312 {
-  if ((Get-WealthWindow) -eq [IntPtr]::Zero) { Start-Wealth; Show-RefreshState 'Открываю...'; return }
+$btnRefresh = New-Btn (L refresh) 312 {
+  if ((Get-WealthWindow) -eq [IntPtr]::Zero) { Start-Wealth; Show-RefreshState (L opening); return }
   try {
     switch (Invoke-WealthJs $syncJs) {
-      'clicked'  { Show-RefreshState 'Синхронизирую...' }
-      'disabled' { Show-RefreshState 'Лимит сайта, позже' }
-      default    { Show-RefreshState 'Кнопка не найдена' }
+      'clicked'  { Show-RefreshState (L syncing) }
+      'disabled' { Show-RefreshState (L limited) }
+      default    { Show-RefreshState (L nobtn) }
     }
   } catch {
     Add-Content $logFile "$(Get-Date -Format s) sync: $_"
-    Show-RefreshState 'Нет связи с Edge'
+    Show-RefreshState (L noedge)
   }
 }
-$btnClose = New-Btn 'Закрыть' 312 { $form.Close() }
+$btnClose = New-Btn (L close) 240 { $form.Close() }
+
+# Переключатель языка: показывает язык, на который переключит.
+$btnLang = New-Btn 'EN' 64 {
+  $script:lang = if ($script:lang -eq 'ru') { 'en' } else { 'ru' }
+  try { @{ lang = $script:lang } | ConvertTo-Json | Set-Content $settingsFile -Encoding UTF8 } catch { }
+  Set-Texts
+}
+
+function Set-Texts {
+  $clockTitle.Text = L time
+  $swTitle.Text    = L sw
+  $hint.Text       = L windowed
+  $btnStart.Text   = if ($sw.IsRunning) { L pause } else { L start }
+  $btnReset.Text   = L reset
+  if (-not $script:refreshResetAt) { $btnRefresh.Text = L refresh }
+  $btnClose.Text   = L close
+  $btnLang.Text    = if ($script:lang -eq 'ru') { 'EN' } else { 'RU' }
+  foreach ($b in $btnStart, $btnReset, $btnRefresh, $btnClose, $btnLang) { $b.Invalidate() }
+}
 
 # Каждый элемент колонки: прямоугольник в базовых пикселях, размер шрифта и начертание.
 $layout = @(
@@ -373,7 +413,9 @@ $layout = @(
   @{ c = $btnStart;   r = 24, 120, 150, 36; f = 11; s = 'Bold' }
   @{ c = $btnReset;   r = 186, 120, 150, 36; f = 11; s = 'Bold' }
   @{ c = $btnRefresh; r = 24, 166, 312, 36; f = 11; s = 'Bold' }
-  @{ c = $btnClose;   r = 24, 212, 312, 36; f = 11; s = 'Bold' }
+  @{ c = $btnClose;   r = 24, 212, 240, 36; f = 11; s = 'Bold' }
+  @{ c = $btnLang;    r = 272, 212, 64, 36; f = 11; s = 'Bold' }
+  @{ c = $hint;       r = 24, 250, 312, 16; f = 8;  s = 'Bold' }
 )
 $script:dpi = 1.0
 $script:fontK = $null
@@ -395,19 +437,39 @@ function Set-Layout {
   $wealthHost.SetBounds($script:colW + (S 6), (S 18), $w - $script:colW - (S 24), $h - (S 36))
 }
 
-# Ставит панель под окно игры, до самого низа экрана.
+# Высота полосы: базовая, умноженная на DPI, но не больше 40% экрана.
+function Get-StripHeight($screen) {
+  [int][math]::Min([math]::Round($baseH * $script:dpi), [math]::Floor($screen.Height * 0.4))
+}
+
+# Игра занимает весь экран над полосой: ширина экрана x (высота экрана - полоса).
+# Окно, которое после нескольких попыток не меняет размер (полноэкранный режим), не дёргаем.
+$script:gameHwnd = [IntPtr]::Zero
+$script:fitTries = 0
+$script:gameStuck = $false
+function Set-GameFit($screen, $stripH) {
+  $poe = Get-Process -Name 'PathOfExile*' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+  if (-not $poe) { $script:gameHwnd = [IntPtr]::Zero; $script:gameStuck = $false; return }
+  $h = [IntPtr]$poe.MainWindowHandle
+  if ($h -ne $script:gameHwnd) { $script:gameHwnd = $h; $script:fitTries = 0; $script:gameStuck = $false }
+  if ([W]::IsIconic($h)) { return }
+  $ok = [W]::FitGame($h, $screen.Left, $screen.Top, $screen.Width, ($screen.Height - $stripH))
+  if ($ok) { $script:fitTries = 0; $script:gameStuck = $false; return }
+  $script:fitTries++
+  # Игра в режиме Fullscreen / Windowed Fullscreen сама возвращает размер: после 4 попыток подсказываем.
+  if ($script:fitTries -ge 4) { $script:gameStuck = $true }
+}
+
+# Ставит игру сверху, а панель под ней, до самого низа экрана.
 function Set-Place {
   $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-  $top = 830
-  $h = [IntPtr]::Zero
-  $poe = Get-Process -Name 'PathOfExile*' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
-  if ($poe) { $h = [IntPtr]$poe.MainWindowHandle }
-  if ($h -ne [IntPtr]::Zero -and -not [W]::IsIconic($h)) {
-    [W]::MakeBorderless($h, $screen.Width)
-    $r = New-Object W+RECT
-    if ([W]::GetWindowRect($h, [ref]$r)) { $top = $r.B }
-  }
-  if ($top -ge $screen.Bottom - 40) { $top = $screen.Bottom - 120 }
+  $stripH = Get-StripHeight $screen
+  # Если игра не поддаётся, пробуем раз в 10 секунд: вдруг режим переключили на Windowed.
+  if (-not $script:gameStuck -or ($script:n % 40 -eq 0)) { Set-GameFit $screen $stripH }
+  $hint.Visible = $script:gameStuck
+  # Панель задач тоже «поверх всех» и всплывает при клике по ней: возвращаем полосу наверх, не забирая фокус.
+  [W]::SetWindowPos($form.Handle, [IntPtr](-1), 0, 0, 0, 0, 0x0001 -bor 0x0002 -bor 0x0010) | Out-Null
+  $top = $screen.Bottom - $stripH
   $want = New-Object System.Drawing.Rectangle($screen.Left, $top, $screen.Width, ($screen.Bottom - $top))
   if ($form.Bounds -ne $want) {
     $form.Bounds = $want
@@ -424,7 +486,7 @@ $tick.Add_Tick({
   $clock.Text = (Get-Date).ToString('HH:mm')
   $e = $sw.Elapsed
   $swLabel.Text = '{0:00}:{1:00}:{2:00}' -f [int][math]::Floor($e.TotalHours), $e.Minutes, $e.Seconds
-  if ($script:refreshResetAt -and (Get-Date) -gt $script:refreshResetAt) { $btnRefresh.Text = 'Обновить график'; $script:refreshResetAt = $null }
+  if ($script:refreshResetAt -and (Get-Date) -gt $script:refreshResetAt) { $btnRefresh.Text = L refresh; $btnRefresh.Invalidate(); $script:refreshResetAt = $null }
   $script:n++
   if ($script:n % 8 -eq 0) { Set-Place }
   if ($script:n % 12 -eq 6) { Set-WealthTheme }   # после перезагрузки страницы тема ставится заново
@@ -433,6 +495,8 @@ $tick.Add_Tick({
 $form.Add_Shown({
   $gfx = $form.CreateGraphics(); $script:dpi = $gfx.DpiX / 96; $gfx.Dispose()
   Set-Place
+  # После запуска с ярлыка активен проводник, и панель задач держится поверх полосы: забираем активность себе.
+  $form.Activate()
   if ((Get-WealthWindow) -eq [IntPtr]::Zero) { Start-Wealth }
   $clock.Text = (Get-Date).ToString('HH:mm')
   $tick.Start()
